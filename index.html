@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create Square Sprite in Unity</title>
+    <style>
+        :root {
+            --foreground: #ffffff;
+            --muted-foreground: rgba(255, 255, 255, 0.7);
+            --accent: #4a9eff;
+            --border: #4a9eff66;
+            --card: rgba(30, 40, 80, 0.8);
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: transparent;
+            color: var(--foreground);
+            margin: 0;
+            padding: 2rem;
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 960px;
+            margin: 0 auto;
+        }
+
+        h1, h2, h3 {
+            color: var(--foreground);
+            border-bottom: 2px solid var(--accent);
+            padding-bottom: 0.5rem;
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin: 1rem 0;
+        }
+
+        code {
+            background: rgba(74, 158, 255, 0.3);
+            color: var(--accent);
+            padding: 0.2rem 0.5rem;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+        }
+
+        .step {
+            margin: 1rem 0;
+            padding: 1rem;
+            background: rgba(0, 0, 0, 0.3);
+            border-left: 4px solid var(--accent);
+            border-radius: 4px;
+        }
+
+        .warning {
+            background: rgba(255, 100, 0, 0.2);
+            border-left-color: #ff6400;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1rem 0;
+        }
+
+        th, td {
+            border: 1px solid var(--border);
+            padding: 0.5rem;
+            text-align: left;
+        }
+
+        th {
+            background: rgba(74, 158, 255, 0.3);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Create Square Sprite in Unity</h1>
+
+        <div class="card">
+            <h2>📝 Instructions</h2>
+            
+            <div class="step warning">
+                <h3>⚠️ Requirement: Active Scene</h3>
+                <p>The script requires an active scene in Unity to create the sprite. Ensure you're viewing the Scene view (not Game or Inspector).</p>
+            </div>
+
+            <div class="step">
+                <h3>Step 1: Open Unity Scene</h3>
+                <ul>
+                    <li>Open your Unity project in Unity Editor</li>
+                    <li>Select the <strong>Scene</strong> view tab</li>
+                    <li>Create a new scene if needed (<code>Edit &gt; Create &gt; Scene Management &gt; New Scene</code>)</li>
+                </ul>
+            </div>
+
+            <div class="step">
+                <h3>Step 2: Run the Script</h3>
+                <ol>
+                    <li>In Unity Editor window (not this HTML)</li>
+                    <li>Navigate to menu:</code>`Assets &gt; Create &gt; Snake Game &gt; Square Sprite``</code></li>
+                    <li>A red square sprite will be created in your scene under the Camera</li>
+                </ol>
+            </div>
+
+            <div class="note">
+                <h3>🎨 What's Being Created</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Component</th>
+                            <th>Property</th>
+                            <th>Value</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Texture2D</td><td>Size</td><td>40×40 pixels</td></tr>
+                        <tr><td>Color</td><td>Red</td><td>#FF0000</td></tr>
+                        <tr><td>SpriteRenderer</td><td>Enabled</td><td>true</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+        </div>
+
+        <div class="card">
+            <h2>📁 Script Location</h2>
+            <p><code>C:/Users/acer/OneDrive/Documents/GitHub/Snake-Game/Assets/CreateSquareSprite.cs</code></p>
+            <p>This file contains the Unity Editor script for creating square sprites programmatically.</p>
+        </div>
+
+        <div class="card">
+            <h2>🔧 Technical Notes</h2>
+            <ul>
+                <li>The script uses [MenuItem] attribute to integrate with Unity's menu system</li>
+                <li>CreateSquareSprite is a static class that contains the creation logic</li>
+                <li>The sprite will appear under your main Camera transform in the scene</li>
+            </ul>
+        </div>
+
+    </div>
+</body>
+</html>
