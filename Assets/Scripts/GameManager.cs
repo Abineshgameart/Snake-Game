@@ -1,7 +1,6 @@
 using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.UI;
 
 namespace SnakeGame
 {
@@ -21,7 +20,9 @@ namespace SnakeGame
 
     /// <summary>
     /// Coordinates the game state flow (Ready, Playing, GameOver), scoring, movement ticks,
-    /// speed progression, audio/visual feedback, UI and restart handling.
+    /// speed progression, audio/visual feedback, high score persistence, camera framing and restart
+    /// handling. Presentation is delegated to <see cref="UIManager"/>; movement rules live in
+    /// <see cref="SnakeController"/> and <see cref="GridManager"/>.
     /// </summary>
     public class GameManager : MonoBehaviour
     {
@@ -34,14 +35,19 @@ namespace SnakeGame
         [SerializeField] private AudioManager audioManager;
         [SerializeField] private EffectsManager effectsManager;
         [SerializeField] private ScreenFlash screenFlash;
+        [SerializeField] private SwipeInput swipeInput;
+        [SerializeField] private UIManager uiManager;
 
-        [Header("UI References")]
-        [SerializeField] private Text scoreText;
-        [SerializeField] private GameObject startPanel;
-        [SerializeField] private Button startButton;
-        [SerializeField] private GameObject gameOverPanel;
-        [SerializeField] private Text finalScoreText;
-        [SerializeField] private Button restartButton;
+        [Header("High Score")]
+        [SerializeField, Tooltip("PlayerPrefs key used to persist the best score across sessions.")]
+        private string highScoreKey = "Snake.HighScore";
+
+        [Header("Responsive Layout")]
+        [SerializeField, Tooltip("Gap in canvas units between the top of the board wall ring and the bottom of the gameplay HUD.")]
+        [Min(0f)] private float hudBoardGap = 24f;
+
+        [SerializeField, Tooltip("Extra spacing in canvas units kept between the gameplay HUD and the top edge of the device safe area.")]
+        [Min(0f)] private float hudSafeAreaPadding = 8f;
 
         [Header("Collision Feedback")]
         [SerializeField, Tooltip("Brief screen flash color when the snake hits a wall.")]
@@ -52,31 +58,53 @@ namespace SnakeGame
 
         private Coroutine movementRoutine;
         private int score;
+        private int highScore;
+        private bool recordBrokenThisRun;
 
         public GameState State { get; private set; } = GameState.Ready;
         public int Score => score;
+        public int HighScore => highScore;
 
         private void Awake()
         {
-            if (startButton != null)
-            {
-                startButton.onClick.AddListener(OnStartButtonClicked);
-            }
+            ConfigureMobilePlatform();
+            LoadHighScore();
 
-            if (restartButton != null)
+            if (swipeInput != null)
             {
-                restartButton.onClick.AddListener(OnRestartButtonClicked);
-            }
-
-            if (gameOverPanel != null)
-            {
-                gameOverPanel.SetActive(false);
+                swipeInput.DirectionRequested += OnSwipeDirection;
+                swipeInput.InputEnabled = false;
             }
 
             if (screenFlash != null)
             {
                 screenFlash.Clear();
             }
+        }
+
+        private void ConfigureMobilePlatform()
+        {
+#if UNITY_ANDROID || UNITY_IOS
+            if (Application.isEditor)
+            {
+                return;
+            }
+
+            // Keep the screen awake during play, cap the frame rate for mobile battery/thermals,
+            // and support portrait plus both landscape orientations (not upside-down portrait).
+            Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            Application.targetFrameRate = 60;
+            Screen.orientation = ScreenOrientation.AutoRotation;
+            Screen.autorotateToPortrait = true;
+            Screen.autorotateToPortraitUpsideDown = false;
+            Screen.autorotateToLandscapeLeft = true;
+            Screen.autorotateToLandscapeRight = true;
+#endif
+        }
+
+        private void LoadHighScore()
+        {
+            highScore = Mathf.Max(0, PlayerPrefs.GetInt(highScoreKey, 0));
         }
 
         private void Start()
@@ -86,23 +114,19 @@ namespace SnakeGame
 
         private void OnDestroy()
         {
-            if (startButton != null)
+            if (swipeInput != null)
             {
-                startButton.onClick.RemoveListener(OnStartButtonClicked);
-            }
-
-            if (restartButton != null)
-            {
-                restartButton.onClick.RemoveListener(OnRestartButtonClicked);
+                swipeInput.DirectionRequested -= OnSwipeDirection;
             }
         }
 
         private void LateUpdate()
         {
             FitCameraToBoard();
+            UpdateScoreHudPlacement();
         }
 
-        private const float HudMargin = 1.8f;
+        private const float HudMargin = 3.0f;
         private const float OuterPadding = 0.5f;
 
         private void FitCameraToBoard()
@@ -113,7 +137,7 @@ namespace SnakeGame
             }
 
             // Frame the board and the surrounding wall ring, leaving a clear strip above the
-            // top wall for the score HUD so it never overlaps the playfield at any aspect ratio.
+            // top wall for the gameplay HUD so it never overlaps the playfield at any aspect ratio.
             float cellSize = grid.CellSize;
             float halfWidth = (grid.Width * 0.5f + 1f) * cellSize + OuterPadding;
             float top = (grid.Height * 0.5f + 1f) * cellSize + HudMargin;
@@ -126,6 +150,72 @@ namespace SnakeGame
             position.y = (top + bottom) * 0.5f;
             mainCamera.transform.position = position;
             mainCamera.orthographicSize = halfHeight;
+        }
+
+        /// <summary>
+        /// Places the gameplay HUD just above the board in screen space so it follows the playfield
+        /// on tall portrait screens instead of floating at the top edge, while staying inside the
+        /// device safe area.
+        /// </summary>
+        private void UpdateScoreHudPlacement()
+        {
+            if (uiManager == null || mainCamera == null || grid == null)
+            {
+                return;
+            }
+
+            RectTransform hudRect = uiManager.HudRoot;
+            if (hudRect == null)
+            {
+                return;
+            }
+
+            Canvas canvas = hudRect.GetComponentInParent<Canvas>();
+            if (canvas == null)
+            {
+                return;
+            }
+
+            float scale = Mathf.Max(0.0001f, canvas.scaleFactor);
+            // Measure from the outer edge of the wall ring (not its center line) so the HUD keeps its
+            // full clearance above the decorative wall as well as the playable cells.
+            float boardTopWorldY = (grid.Height * 0.5f + 1f) * grid.CellSize;
+            float boardTopScreenY = mainCamera.WorldToScreenPoint(new Vector3(0f, boardTopWorldY, 0f)).y;
+            float canvasHeight = Screen.height / scale;
+            float hudHeight = hudRect.rect.height > 0.01f ? hudRect.rect.height : 100f;
+            float anchoredY = ComputeHudAnchoredY(
+                boardTopScreenY,
+                hudHeight,
+                hudBoardGap,
+                hudSafeAreaPadding,
+                scale,
+                canvasHeight,
+                Screen.safeArea);
+
+            Vector2 position = hudRect.anchoredPosition;
+            position.y = anchoredY;
+            hudRect.anchoredPosition = position;
+        }
+
+        private static float ComputeHudAnchoredY(
+            float boardTopScreenY,
+            float hudHeight,
+            float gap,
+            float safeAreaPadding,
+            float canvasScale,
+            float canvasHeight,
+            Rect safeArea)
+        {
+            float scale = Mathf.Max(0.0001f, canvasScale);
+            float boardTopCanvasY = boardTopScreenY / scale;
+            float hudTopCanvasY = boardTopCanvasY + Mathf.Max(0f, gap) + hudHeight;
+
+            float safeTopCanvasY = safeArea.yMax / scale - Mathf.Max(0f, safeAreaPadding);
+            float safeBottomCanvasY = safeArea.yMin / scale;
+            hudTopCanvasY = Mathf.Min(hudTopCanvasY, safeTopCanvasY);
+            hudTopCanvasY = Mathf.Max(hudTopCanvasY, safeBottomCanvasY + hudHeight);
+
+            return hudTopCanvasY - canvasHeight;
         }
 
         private void Update()
@@ -162,45 +252,21 @@ namespace SnakeGame
             }
         }
 
-        /// <summary>Resets everything and waits on the Start screen until the player presses Start.</summary>
+        /// <summary>Resets everything and returns to the Ready state / main menu.</summary>
         public void EnterReadyState()
         {
             StopMovementLoop();
             State = GameState.Ready;
-            score = 0;
+            ResetRound();
 
-            UpdateScoreUI();
-
-            if (speedManager != null)
+            if (uiManager != null)
             {
-                speedManager.ResetProgression();
+                uiManager.SetScores(score, highScore, false);
+                uiManager.ShowMainMenu();
             }
-
-            if (gameOverPanel != null)
-            {
-                gameOverPanel.SetActive(false);
-            }
-
-            if (startPanel != null)
-            {
-                startPanel.SetActive(true);
-            }
-
-            if (startButton != null)
-            {
-                startButton.interactable = true;
-            }
-
-            if (screenFlash != null)
-            {
-                screenFlash.Clear();
-            }
-
-            snake.Initialize();
-            foodSpawner.SpawnFood(snake.GetOccupiedCells());
         }
 
-        /// <summary>Starts gameplay from the Ready state. Repeated calls while playing are ignored.</summary>
+        /// <summary>Starts gameplay from the Ready state. Repeated calls while playing or game over are ignored.</summary>
         public void StartGameplay()
         {
             if (State != GameState.Ready)
@@ -209,65 +275,89 @@ namespace SnakeGame
             }
 
             State = GameState.Playing;
-
-            if (startPanel != null)
+            if (uiManager != null)
             {
-                startPanel.SetActive(false);
+                uiManager.ShowGameplay();
             }
 
-            if (startButton != null)
-            {
-                startButton.interactable = false;
-            }
-
-            if (gameOverPanel != null)
-            {
-                gameOverPanel.SetActive(false);
-            }
-
-            if (speedManager != null)
-            {
-                speedManager.BeginProgression();
-            }
-
-            StopMovementLoop();
-            movementRoutine = StartCoroutine(RunGameLoop());
+            BeginRound();
         }
 
-        /// <summary>Returns to the Ready state, resetting score, snake, food, speed and difficulty timer.</summary>
-        public void RestartGame()
-        {
-            EnterReadyState();
-        }
-
-        private void OnStartButtonClicked()
-        {
-            if (State != GameState.Ready)
-            {
-                return;
-            }
-
-            if (audioManager != null)
-            {
-                audioManager.PlayButtonClick();
-            }
-
-            StartGameplay();
-        }
-
-        private void OnRestartButtonClicked()
+        /// <summary>Immediately starts a fresh round from the Game Over screen without returning to the menu.</summary>
+        public void PlayAgain()
         {
             if (State != GameState.GameOver)
             {
                 return;
             }
 
-            if (audioManager != null)
+            StopMovementLoop();
+            ResetRound();
+            State = GameState.Playing;
+
+            if (uiManager != null)
             {
-                audioManager.PlayButtonClick();
+                uiManager.SetScores(score, highScore, false);
+                uiManager.ShowGameplay();
             }
 
-            RestartGame();
+            BeginRound();
+        }
+
+        /// <summary>Returns to the Ready state / main menu, resetting score, snake, food, speed and difficulty timer.</summary>
+        public void RestartGame()
+        {
+            EnterReadyState();
+        }
+
+        /// <summary>Resets score, snake, food, progression, flash and swipe input for a new round.</summary>
+        private void ResetRound()
+        {
+            score = 0;
+            recordBrokenThisRun = false;
+
+            if (swipeInput != null)
+            {
+                swipeInput.InputEnabled = false;
+            }
+
+            if (speedManager != null)
+            {
+                speedManager.ResetProgression();
+            }
+
+            if (screenFlash != null)
+            {
+                screenFlash.Clear();
+            }
+
+            if (snake != null)
+            {
+                snake.Initialize();
+            }
+
+            if (foodSpawner != null && snake != null)
+            {
+                foodSpawner.SpawnFood(snake.GetOccupiedCells());
+            }
+        }
+
+        /// <summary>Enables controls, starts speed progression and launches the movement loop.</summary>
+        private void BeginRound()
+        {
+            if (speedManager != null)
+            {
+                speedManager.BeginProgression();
+            }
+
+            if (swipeInput != null)
+            {
+                swipeInput.ResetInput();
+                swipeInput.InputEnabled = true;
+            }
+
+            StopMovementLoop();
+            movementRoutine = StartCoroutine(RunGameLoop());
         }
 
         private void StopMovementLoop()
@@ -348,7 +438,8 @@ namespace SnakeGame
                 }
 
                 score++;
-                UpdateScoreUI();
+                UpdateHighScoreIfExceeded();
+                UpdateScoreUI(true);
 
                 if (!foodSpawner.SpawnFood(snake.GetOccupiedCells()))
                 {
@@ -361,6 +452,20 @@ namespace SnakeGame
             }
         }
 
+        /// <summary>Persists a new best score the moment the current run exceeds it.</summary>
+        private void UpdateHighScoreIfExceeded()
+        {
+            if (score <= highScore)
+            {
+                return;
+            }
+
+            highScore = score;
+            recordBrokenThisRun = true;
+            PlayerPrefs.SetInt(highScoreKey, highScore);
+            PlayerPrefs.Save();
+        }
+
         private void HandleGameOver(CollisionType collisionType, Vector3 worldPoint)
         {
             // Authoritative guard: feedback and UI transition happen at most once per game-over event.
@@ -371,6 +476,11 @@ namespace SnakeGame
 
             State = GameState.GameOver;
             StopMovementLoop();
+
+            if (swipeInput != null)
+            {
+                swipeInput.InputEnabled = false;
+            }
 
             if (speedManager != null)
             {
@@ -417,27 +527,31 @@ namespace SnakeGame
                 audioManager.PlayGameOver();
             }
 
-            if (finalScoreText != null)
-            {
-                finalScoreText.text = "Final Score: " + score;
-            }
+            bool isNewRecord = recordBrokenThisRun && score > 0;
+            recordBrokenThisRun = false;
 
-            if (startPanel != null)
+            if (uiManager != null)
             {
-                startPanel.SetActive(false);
-            }
-
-            if (gameOverPanel != null)
-            {
-                gameOverPanel.SetActive(true);
+                uiManager.SetScores(score, highScore, false);
+                uiManager.ShowGameOver(score, highScore, isNewRecord);
             }
         }
 
-        private void UpdateScoreUI()
+        private void OnSwipeDirection(Vector2Int direction)
         {
-            if (scoreText != null)
+            if (State != GameState.Playing || snake == null)
             {
-                scoreText.text = "SCORE  " + score;
+                return;
+            }
+
+            snake.QueueDirection(direction);
+        }
+
+        private void UpdateScoreUI(bool pulse)
+        {
+            if (uiManager != null)
+            {
+                uiManager.SetScores(score, highScore, pulse);
             }
         }
     }
